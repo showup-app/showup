@@ -1,3 +1,5 @@
+# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
+
 """Reputation rules. Every number the team may want to tune lives here, nowhere else.
 
 Reputation is a show-up rate with a cushion of CUSHION imaginary attended games, so a new

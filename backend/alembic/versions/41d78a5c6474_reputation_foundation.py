@@ -1,3 +1,5 @@
+# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
+
 """reputation foundation
 
 Revision ID: 41d78a5c6474

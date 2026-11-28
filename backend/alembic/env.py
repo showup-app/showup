@@ -1,3 +1,5 @@
+# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
+
 """Alembic environment: reads the database URL from app settings, not alembic.ini."""
 
 from logging.config import fileConfig

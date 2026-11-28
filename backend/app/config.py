@@ -1,3 +1,5 @@
+# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 

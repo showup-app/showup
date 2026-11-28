@@ -1,3 +1,5 @@
+# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
+
 """The demo cast must keep showing every screen state. These tests read it back through the API,
 the same way the app does, so a change that empties a section or breaks a number fails in CI."""
 

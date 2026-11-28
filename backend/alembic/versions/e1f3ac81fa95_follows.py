@@ -1,3 +1,5 @@
+# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
+
 """follows
 
 Revision ID: e1f3ac81fa95

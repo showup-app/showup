@@ -1,3 +1,5 @@
+# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
+
 """users and games
 
 Revision ID: 351bedbd7c7f
