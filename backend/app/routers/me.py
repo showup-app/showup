@@ -1,4 +1,4 @@
-# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
+# My games and follow list routes written with AI assistance (Claude)
 
 from fastapi import APIRouter, Query
 from sqlalchemy import Select, func, select

@@ -1,6 +1,4 @@
 # ruff: noqa: E501  (the tables below are wider than 100 columns on purpose)
-
-# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
 """Seed the database with demo users, games, signups and attendance.
 
 Run from backend/:  uv run python -m app.seed

@@ -1,4 +1,4 @@
-# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
+# Public profile and follow routes written with AI assistance (Claude)
 
 from typing import Any, cast
 

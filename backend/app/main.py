@@ -1,5 +1,3 @@
-# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
-
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response

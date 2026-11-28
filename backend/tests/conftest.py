@@ -1,5 +1,3 @@
-# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
-
 import os
 from collections.abc import Callable, Iterator
 from pathlib import Path

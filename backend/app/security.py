@@ -1,5 +1,3 @@
-# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
-
 """Access tokens. The login endpoint issues them, get_current_user reads them.
 
 Contract: a JWT signed with JWT_SECRET (HS256) whose `sub` is the user id as a string.

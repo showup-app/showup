@@ -245,4 +245,4 @@ needs no approval.
 
 ## AI use
 
-Portions of the backend (code, tests, migrations, CI workflow, Dockerfile and these docs) were generated with AI assistance (Claude) and human-reviewed afterwards. The Python files this applies to carry the same note on their first lines.
+Portions of the backend (code, tests, migrations, CI workflow, Dockerfile and these docs) were generated with AI assistance (Claude) and human-reviewed afterwards.

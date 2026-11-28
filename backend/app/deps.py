@@ -1,5 +1,3 @@
-# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
-
 """Shared FastAPI dependencies. Import these in routers instead of repeating Depends(...)."""
 
 from typing import Annotated

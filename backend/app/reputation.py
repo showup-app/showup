@@ -1,4 +1,4 @@
-# Portions of this file were generated with AI assistance (Claude) and human-reviewed afterwards
+# Reputation rules written with AI assistance (Claude)
 
 """Reputation rules. Every number the team may want to tune lives here, nowhere else.
 
