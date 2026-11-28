@@ -1,3 +1,5 @@
+# Reputation rules written with AI assistance (Claude)
+
 """Reputation rules. Every number the team may want to tune lives here, nowhere else.
 
 Reputation is a show-up rate with a cushion of CUSHION imaginary attended games, so a new

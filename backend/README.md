@@ -242,3 +242,7 @@ needs no approval.
 - One router, one schema module and one model module per feature. Register the router in `app/main.py`.
 - Never edit the database by hand. Change the model, autogenerate a migration, review it, commit it.
 - Secrets live in `.env`, which is git-ignored. Add every new variable to `.env.example` with a comment.
+
+## AI use
+
+Portions of the backend (code, tests, migrations, CI workflow, Dockerfile and these docs) were generated with AI assistance (Claude) and human-reviewed afterwards.

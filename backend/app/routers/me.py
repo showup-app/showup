@@ -1,3 +1,5 @@
+# My games and follow list routes written with AI assistance (Claude)
+
 from fastapi import APIRouter, Query
 from sqlalchemy import Select, func, select
 

@@ -1,4 +1,6 @@
 # ruff: noqa: E501  (the game table below is wider than 100 columns on purpose)
+
+# Demo seed written with AI assistance (Claude)
 """Demo data for presentations: one account that shows every screen state, plus a supporting cast.
 
 Run from backend/:  uv run python -m app.demo_seed

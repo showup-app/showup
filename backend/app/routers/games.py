@@ -90,6 +90,7 @@ def _summary(
     )
 
 
+# Following filter and following_in_game written with AI assistance (Claude)
 def _followees(user: User) -> Select[int]:
     """Ids of the players this user follows, as a subquery to use with IN."""
     return select(Follow.followee_id).where(Follow.follower_id == user.id)
@@ -344,6 +345,7 @@ def cancel_game(game_id: int, db: DbDep, user: CurrentUser) -> Game:
 
 
 # ---------- playing ----------
+# Join, leave and remove player written with AI assistance (Claude)
 
 
 @router.post("/{game_id}/join", status_code=status.HTTP_201_CREATED, response_model=GameDetailOut)
@@ -434,6 +436,7 @@ def remove_player(game_id: int, user_id: int, db: DbDep, user: CurrentUser) -> G
 
 
 # ---------- after the game ----------
+# Attendance marking written with AI assistance (Claude)
 
 
 @router.post("/{game_id}/attendance", response_model=GameDetailOut)

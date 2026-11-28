@@ -1,3 +1,5 @@
+# Public profile and follow routes written with AI assistance (Claude)
+
 from typing import Any, cast
 
 from fastapi import APIRouter, HTTPException, status
