@@ -23,6 +23,7 @@ const config: Config = {
 		"src/screens/*.tsx",
 		"src/components/game/GameCard.tsx",
 		"src/components/game/PlayerCard.tsx",
+		"src/utils/*.ts",
 		"!**/coverage/**",
 		"!**/node_modules/**",
 		"!**/babel.config.js",
