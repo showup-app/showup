@@ -1,11 +1,18 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, Query, status
 from sqlalchemy import Select, func, literal, or_, select, union_all
 from sqlalchemy.orm import selectinload
 
 from app.deps import CurrentUser, DbDep, OptionalUser
+from app.errors import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    UnauthorizedError,
+    UnprocessableError,
+)
 from app.models import Attendance, Follow, Game, GameStatus, Signup, SignupStatus, User
 from app.reputation import (
     MARK_WINDOW_DAYS,
@@ -40,13 +47,13 @@ def _get_game_or_404(db: DbDep, game_id: int, *, lock: bool = False) -> Game:
         stmt = stmt.with_for_update()
     game = db.scalar(stmt)
     if game is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Game not found")
+        raise NotFoundError("Game not found")
     return game
 
 
 def _require_host(game: Game, user: User) -> None:
     if game.host_id != user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the host can do this")
+        raise ForbiddenError("Only the host can do this")
 
 
 def _joined_count(db: DbDep, game_id: int) -> int:
@@ -204,7 +211,7 @@ def _detail(db: DbDep, game_id: int, user: User | None) -> GameDetailOut:
     )
     game = db.scalar(stmt)
     if game is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Game not found")
+        raise NotFoundError("Game not found")
     joined = sorted(
         (s for s in game.signups if s.status == SignupStatus.JOINED),
         key=lambda s: (s.created_at, s.id),
@@ -266,11 +273,7 @@ def list_games(
     if following:
         if user is None:
             # "People I follow" has no meaning without a "me".
-            raise HTTPException(
-                status.HTTP_401_UNAUTHORIZED,
-                "Not authenticated",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+            raise UnauthorizedError("Not authenticated")
         followees = _followees(user)
         joined_by_followee = select(Signup.game_id).where(
             Signup.status == SignupStatus.JOINED, Signup.user_id.in_(followees)
@@ -314,10 +317,10 @@ def update_game(game_id: int, body: GameUpdate, db: DbDep, user: CurrentUser) ->
     game = _get_game_or_404(db, game_id)
     _require_host(game, user)
     if game.status in (GameStatus.CANCELLED, GameStatus.PLAYED):
-        raise HTTPException(status.HTTP_409_CONFLICT, f"Game is {game.status.value}")
+        raise ConflictError(f"Game is {game.status.value}")
     changes = body.model_dump(exclude_unset=True)
     if not changes:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Nothing to update")
+        raise UnprocessableError("Nothing to update")
     for field, value in changes.items():
         setattr(game, field, value)
     if "spots" in changes:
@@ -335,9 +338,9 @@ def cancel_game(game_id: int, db: DbDep, user: CurrentUser) -> Game:
     game = _get_game_or_404(db, game_id)
     _require_host(game, user)
     if game.status == GameStatus.CANCELLED:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game is already cancelled")
+        raise ConflictError("Game is already cancelled")
     if game.status == GameStatus.PLAYED:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game has already been played")
+        raise ConflictError("Game has already been played")
     game.status = GameStatus.CANCELLED
     db.commit()
     db.refresh(game)
@@ -353,27 +356,26 @@ def join_game(game_id: int, db: DbDep, user: CurrentUser) -> GameDetailOut:
     """Take a spot. Rejected when the game is full, cancelled, started, or below your reputation."""
     game = _get_game_or_404(db, game_id, lock=True)
     if game.host_id == user.id:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Hosts are already in their own game")
+        raise ConflictError("Hosts are already in their own game")
     if game.status == GameStatus.CANCELLED:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game is cancelled")
+        raise ConflictError("Game is cancelled")
     if game.starts_at <= datetime.now(UTC):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game has already started")
+        raise ConflictError("Game has already started")
     required = effective_min_reputation(game)
     if user.reputation < required:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            f"This game needs a reputation of {required}; yours is {user.reputation}",
+        raise ForbiddenError(
+            f"This game needs a reputation of {required}; yours is {user.reputation}"
         )
 
     signup = db.scalar(select(Signup).where(Signup.game_id == game.id, Signup.user_id == user.id))
     if signup is not None and signup.status == SignupStatus.JOINED:
-        raise HTTPException(status.HTTP_409_CONFLICT, "You have already joined this game")
+        raise ConflictError("You have already joined this game")
     if signup is not None and signup.status == SignupStatus.REMOVED:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "The host removed you from this game")
+        raise ForbiddenError("The host removed you from this game")
 
     joined = _joined_count(db, game.id)
     if joined >= game.spots:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game is full")
+        raise ConflictError("Game is full")
 
     if signup is None:
         db.add(Signup(game_id=game.id, user_id=user.id, status=SignupStatus.JOINED))
@@ -391,7 +393,7 @@ def leave_game(game_id: int, db: DbDep, user: CurrentUser) -> GameDetailOut:
     so the host can mark who showed up."""
     game = _get_game_or_404(db, game_id, lock=True)
     if game.starts_at <= datetime.now(UTC):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game has already started")
+        raise ConflictError("Game has already started")
     signup = db.scalar(
         select(Signup).where(
             Signup.game_id == game.id,
@@ -400,7 +402,7 @@ def leave_game(game_id: int, db: DbDep, user: CurrentUser) -> GameDetailOut:
         )
     )
     if signup is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "You are not in this game")
+        raise NotFoundError("You are not in this game")
     db.delete(signup)
     if game.status == GameStatus.FULL:
         game.status = GameStatus.OPEN
@@ -416,9 +418,9 @@ def remove_player(game_id: int, user_id: int, db: DbDep, user: CurrentUser) -> G
     game = _get_game_or_404(db, game_id, lock=True)
     _require_host(game, user)
     if game.status == GameStatus.CANCELLED:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game is cancelled")
+        raise ConflictError("Game is cancelled")
     if game.starts_at <= datetime.now(UTC):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game has already started")
+        raise ConflictError("Game has already started")
     signup = db.scalar(
         select(Signup).where(
             Signup.game_id == game.id,
@@ -427,7 +429,7 @@ def remove_player(game_id: int, user_id: int, db: DbDep, user: CurrentUser) -> G
         )
     )
     if signup is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "That player is not in this game")
+        raise NotFoundError("That player is not in this game")
     signup.status = SignupStatus.REMOVED
     if game.status == GameStatus.FULL:
         game.status = GameStatus.OPEN
@@ -449,14 +451,13 @@ def mark_attendance(
     game = _get_game_or_404(db, game_id, lock=True)
     _require_host(game, user)
     if game.status == GameStatus.CANCELLED:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game is cancelled")
+        raise ConflictError("Game is cancelled")
     now = datetime.now(UTC)
     if now < game.starts_at:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Game has not started yet")
+        raise ConflictError("Game has not started yet")
     if now > game.starts_at + timedelta(days=MARK_WINDOW_DAYS):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"Attendance can only be marked within {MARK_WINDOW_DAYS} days of kickoff",
+        raise ConflictError(
+            f"Attendance can only be marked within {MARK_WINDOW_DAYS} days of kickoff"
         )
 
     roster = set(
@@ -468,10 +469,7 @@ def mark_attendance(
     )
     strangers = sorted(m.user_id for m in body.marks if m.user_id not in roster)
     if strangers:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Not on the roster: " + ", ".join(map(str, strangers)),
-        )
+        raise UnprocessableError("Not on the roster: " + ", ".join(map(str, strangers)))
 
     existing = {
         a.user_id: a for a in db.scalars(select(Attendance).where(Attendance.game_id == game.id))

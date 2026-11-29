@@ -2,12 +2,13 @@
 
 from typing import Any, cast
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 
 from app.deps import CurrentUser, DbDep, OptionalUser
+from app.errors import ConflictError, NotFoundError, UnprocessableError
 from app.models import Follow, User
 from app.reputation import player_stats
 from app.schemas.user import PublicProfileOut
@@ -18,7 +19,7 @@ router = APIRouter(prefix="/users", tags=["users"])
 def _get_user_or_404(db: DbDep, user_id: int) -> User:
     user = db.get(User, user_id)
     if user is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+        raise NotFoundError("User not found")
     return user
 
 
@@ -57,7 +58,7 @@ def get_user(user_id: int, db: DbDep, viewer: OptionalUser) -> PublicProfileOut:
 def follow_user(user_id: int, db: DbDep, user: CurrentUser) -> PublicProfileOut:
     """Follow a player. Returns their profile with the new follower count."""
     if user_id == user.id:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "You cannot follow yourself")
+        raise UnprocessableError("You cannot follow yourself")
     target = _get_user_or_404(db, user_id)
     db.add(Follow(follower_id=user.id, followee_id=target.id))
     try:
@@ -66,7 +67,7 @@ def follow_user(user_id: int, db: DbDep, user: CurrentUser) -> PublicProfileOut:
         # The unique pair is the only constraint that can fail here: self-follow and a missing
         # user were ruled out above. Letting the database decide also covers a double tap.
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "You already follow this player") from None
+        raise ConflictError("You already follow this player") from None
     return public_profile(db, target, user)
 
 
@@ -81,6 +82,6 @@ def unfollow_user(user_id: int, db: DbDep, user: CurrentUser) -> PublicProfileOu
         ),
     )
     if removed.rowcount == 0:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "You do not follow this player")
+        raise NotFoundError("You do not follow this player")
     db.commit()
     return public_profile(db, target, user)

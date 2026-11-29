@@ -3,11 +3,12 @@
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.errors import UnauthorizedError
 from app.models import User
 from app.security import decode_access_token
 
@@ -22,11 +23,7 @@ def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> User:
     """The user behind the Bearer token, or 401."""
-    unauthorized = HTTPException(
-        status.HTTP_401_UNAUTHORIZED,
-        "Not authenticated",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    unauthorized = unauthorized = UnauthorizedError("Not authenticated")
     if credentials is None:
         raise unauthorized
     try:

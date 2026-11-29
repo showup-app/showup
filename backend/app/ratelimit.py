@@ -4,7 +4,9 @@ import time
 from collections import defaultdict
 from collections.abc import Callable
 
-from fastapi import HTTPException, Request, status
+from fastapi import Request
+
+from app.errors import TooManyRequestsError
 
 hits: dict[str, list[float]] = defaultdict(list)
 
@@ -20,8 +22,7 @@ def rate_limit(name: str, limit: int, window: int) -> Callable[[Request], None]:
         now = time.monotonic()
         recent = [t for t in hits[key] if now - t < window]
         if len(recent) >= limit:
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS,
+            raise TooManyRequestsError(
                 "Too many attempts. Try again later.",
                 headers={"Retry-After": str(window)},
             )
