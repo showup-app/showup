@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.ratelimit import hits
+
 # Point the app at the throwaway test database before anything imports app.config.
 # docker/initdb/01-test-db.sql creates it on first `docker compose up`.
 # Set TEST_DATABASE_URL if your Postgres is not on localhost:5432.
@@ -43,6 +45,11 @@ def clean_tables() -> Iterator[None]:
     with engine.begin() as conn:
         for table in reversed(Base.metadata.sorted_tables):
             conn.execute(text(f'TRUNCATE TABLE "{table.name}" RESTART IDENTITY CASCADE'))
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits() -> None:
+    hits.clear()
 
 
 @pytest.fixture
