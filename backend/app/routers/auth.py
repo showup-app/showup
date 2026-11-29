@@ -1,9 +1,10 @@
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.deps import CurrentUser, DbDep
 from app.models import User
+from app.ratelimit import rate_limit
 from app.reputation import player_stats
 from app.schemas.auth import (
     LoginRequest,
@@ -18,7 +19,12 @@ from app.security import DUMMY_HASH, create_access_token, hash_password, verify_
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-@router.post("/signup", response_model=SignupOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/signup",
+    response_model=SignupOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("signup", 10, 60))],
+)
 def signup(body: SignupRequest, db: DbDep):
     email = body.email.lower()
     if db.scalar(select(User).where(User.email == email)):
@@ -37,7 +43,11 @@ def signup(body: SignupRequest, db: DbDep):
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[Depends(rate_limit("login", 30, 60))],
+)
 def login(body: LoginRequest, db: DbDep):
     user = db.scalar(select(User).where(User.email == body.email.lower()))
     # Always run the hash check, even for an unknown email, so timing does not reveal

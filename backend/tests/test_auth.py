@@ -1,3 +1,5 @@
+"""Some of these tests were written with assistance of AI"""
+
 from sqlalchemy import select
 
 from app.models import User
@@ -174,3 +176,18 @@ def test_me_counts_played_and_hosted_games(client, db):
     assert (alex["games_played"], alex["games_hosted"], alex["is_new"]) == (0, 1, True)
     assert (jordan["games_played"], jordan["reputation"], jordan["is_new"]) == (1, 100, True)
     assert (sam["games_played"], sam["reputation"], sam["is_new"]) == (0, 75, True)
+
+
+def test_login_is_rate_limited(client):
+    body = {"email": "ghost@test.com", "password": "whatever1"}
+    for _ in range(30):
+        assert client.post("/auth/login", json=body).status_code == 401
+    assert client.post("/auth/login", json=body).status_code == 429
+
+
+def test_signup_is_rate_limited(client):
+    for i in range(10):
+        body = {"email": f"user{i}@test.com", "password": "longenough1", "name": "User"}
+        assert client.post("/auth/signup", json=body).status_code == 201
+    body = {"email": "extra@test.com", "password": "longenough1", "name": "User"}
+    assert client.post("/auth/signup", json=body).status_code == 429
