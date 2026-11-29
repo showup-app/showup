@@ -35,6 +35,9 @@ async def add_security_headers(
     return response
 
 
+"""The following handler is written with assistance of AI"""
+
+
 @app.exception_handler(AppError)
 async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     """Turns any domain error into {"detail": ""} with its status code."""
