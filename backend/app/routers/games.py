@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Query, status
 from sqlalchemy import select
@@ -12,20 +12,20 @@ from app.errors import (
     UnprocessableError,
 )
 from app.models import Attendance, Game, GameStatus, Signup, SignupStatus, User
-from app.reputation import MARK_WINDOW_DAYS, effective_min_reputation, recompute
+from app.reputation import effective_min_reputation, recompute
 from app.schemas.game_requests import AttendanceIn, GameCreate, GameUpdate
 from app.schemas.game_responses import GameDetailOut, GameOut, GameSummaryOut
 from app.services.games import game_detail, get_game_or_404, joined_count, search_games
+from app.services.guards import (
+    require_cancellable,
+    require_editable,
+    require_host,
+    require_marking_open,
+    require_not_cancelled,
+    require_not_started,
+)
 
 router = APIRouter(prefix="/games", tags=["games"])
-
-
-# ---------- helpers ----------
-
-
-def _require_host(game: Game, user: User) -> None:
-    if game.host_id != user.id:
-        raise ForbiddenError("Only the host can do this")
 
 
 # ---------- reading ----------
@@ -88,9 +88,8 @@ def create_game(body: GameCreate, db: DbDep, user: CurrentUser) -> Game:
 def update_game(game_id: int, body: GameUpdate, db: DbDep, user: CurrentUser) -> Game:
     """Change a game's details. Host only. Cancelled or played games cannot change."""
     game = get_game_or_404(db, game_id)
-    _require_host(game, user)
-    if game.status in (GameStatus.CANCELLED, GameStatus.PLAYED):
-        raise ConflictError(f"Game is {game.status.value}")
+    require_host(game, user)
+    require_editable(game)
     changes = body.model_dump(exclude_unset=True)
     if not changes:
         raise UnprocessableError("Nothing to update")
@@ -109,11 +108,8 @@ def update_game(game_id: int, body: GameUpdate, db: DbDep, user: CurrentUser) ->
 def cancel_game(game_id: int, db: DbDep, user: CurrentUser) -> Game:
     """Cancel a game. Host only. The row stays so players can be told later."""
     game = get_game_or_404(db, game_id)
-    _require_host(game, user)
-    if game.status == GameStatus.CANCELLED:
-        raise ConflictError("Game is already cancelled")
-    if game.status == GameStatus.PLAYED:
-        raise ConflictError("Game has already been played")
+    require_host(game, user)
+    require_cancellable(game)
     game.status = GameStatus.CANCELLED
     db.commit()
     db.refresh(game)
@@ -130,10 +126,8 @@ def join_game(game_id: int, db: DbDep, user: CurrentUser) -> GameDetailOut:
     game = get_game_or_404(db, game_id, lock=True)
     if game.host_id == user.id:
         raise ConflictError("Hosts are already in their own game")
-    if game.status == GameStatus.CANCELLED:
-        raise ConflictError("Game is cancelled")
-    if game.starts_at <= datetime.now(UTC):
-        raise ConflictError("Game has already started")
+    require_not_cancelled(game)
+    require_not_started(game)
     required = effective_min_reputation(game)
     if user.reputation < required:
         raise ForbiddenError(
@@ -165,8 +159,7 @@ def leave_game(game_id: int, db: DbDep, user: CurrentUser) -> GameDetailOut:
     """Give up your spot. Frees the game if it was full. Not after kickoff: the roster freezes
     so the host can mark who showed up."""
     game = get_game_or_404(db, game_id, lock=True)
-    if game.starts_at <= datetime.now(UTC):
-        raise ConflictError("Game has already started")
+    require_not_started(game)
     signup = db.scalar(
         select(Signup).where(
             Signup.game_id == game.id,
@@ -189,11 +182,9 @@ def remove_player(game_id: int, user_id: int, db: DbDep, user: CurrentUser) -> G
     rejoin and the history shows a removal rather than a leave. Not after kickoff: the roster
     freezes so the host can mark who showed up."""
     game = get_game_or_404(db, game_id, lock=True)
-    _require_host(game, user)
-    if game.status == GameStatus.CANCELLED:
-        raise ConflictError("Game is cancelled")
-    if game.starts_at <= datetime.now(UTC):
-        raise ConflictError("Game has already started")
+    require_host(game, user)
+    require_not_cancelled(game)
+    require_not_started(game)
     signup = db.scalar(
         select(Signup).where(
             Signup.game_id == game.id,
@@ -222,16 +213,10 @@ def mark_attendance(
     be changed inside the window. The first mark sets the game to played, and every marked
     player's reputation is recomputed."""
     game = get_game_or_404(db, game_id, lock=True)
-    _require_host(game, user)
-    if game.status == GameStatus.CANCELLED:
-        raise ConflictError("Game is cancelled")
+    require_host(game, user)
+    require_not_cancelled(game)
     now = datetime.now(UTC)
-    if now < game.starts_at:
-        raise ConflictError("Game has not started yet")
-    if now > game.starts_at + timedelta(days=MARK_WINDOW_DAYS):
-        raise ConflictError(
-            f"Attendance can only be marked within {MARK_WINDOW_DAYS} days of kickoff"
-        )
+    require_marking_open(game, now)
 
     roster = set(
         db.scalars(
