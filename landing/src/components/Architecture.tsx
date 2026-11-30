@@ -42,7 +42,7 @@ export const Architecture = () => (
 				<br></br>
 				<br></br>
 				ShowUp uses cloud deployments for both the backend and database. The backend is a deployed instance
-				hosted on Render.io, and is automatically reployed on a successful push to the main branch. The database
+				hosted on Render.com, and is automatically redeployed on a successful push to the main branch. The database
 				is a managed PostgreSQL instance hosted on Supabase. CI pipelines are implemented through GitHub Actions
 				for both the frontend and backend. This supports functional and maintainable code by running tests, code
 				formatting, linting, and installing dependencies. This enforces code quality while ensuring that issues
