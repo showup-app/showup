@@ -1,9 +1,7 @@
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 from fastapi import APIRouter, Query, status
-from sqlalchemy import Select, func, literal, or_, select, union_all
-from sqlalchemy.orm import selectinload
+from sqlalchemy import select
 
 from app.deps import CurrentUser, DbDep, OptionalUser
 from app.errors import (
@@ -13,235 +11,21 @@ from app.errors import (
     UnauthorizedError,
     UnprocessableError,
 )
-from app.models import Attendance, Follow, Game, GameStatus, Signup, SignupStatus, User
-from app.reputation import (
-    MARK_WINDOW_DAYS,
-    effective_min_reputation,
-    player_stats,
-    recompute,
-)
+from app.models import Attendance, Game, GameStatus, Signup, SignupStatus, User
+from app.reputation import MARK_WINDOW_DAYS, effective_min_reputation, recompute
 from app.schemas.game_requests import AttendanceIn, GameCreate, GameUpdate
-from app.schemas.game_responses import (
-    FollowingInGameOut,
-    GameDetailOut,
-    GameOut,
-    GameSummaryOut,
-    PlayerOut,
-)
+from app.schemas.game_responses import GameDetailOut, GameOut, GameSummaryOut
+from app.services.games import game_detail, get_game_or_404, joined_count, search_games
 
 router = APIRouter(prefix="/games", tags=["games"])
-
-# How many followed players a card names before it falls back on the count.
-FOLLOWING_NAMES_SHOWN = 2
 
 
 # ---------- helpers ----------
 
 
-def _get_game_or_404(db: DbDep, game_id: int, *, lock: bool = False) -> Game:
-    stmt = select(Game).where(Game.id == game_id)
-    if lock:
-        # Row lock so two players cannot both take the last spot.
-        stmt = stmt.with_for_update()
-    game = db.scalar(stmt)
-    if game is None:
-        raise NotFoundError("Game not found")
-    return game
-
-
 def _require_host(game: Game, user: User) -> None:
     if game.host_id != user.id:
         raise ForbiddenError("Only the host can do this")
-
-
-def _joined_count(db: DbDep, game_id: int) -> int:
-    stmt = (
-        select(func.count())
-        .select_from(Signup)
-        .where(Signup.game_id == game_id, Signup.status == SignupStatus.JOINED)
-    )
-    return db.scalar(stmt) or 0
-
-
-def _change(mark: Attendance | None) -> int | None:
-    """What a game did to a player's reputation, from the before/after stored at mark time."""
-    if mark is None or mark.reputation_before is None or mark.reputation_after is None:
-        return None
-    return mark.reputation_after - mark.reputation_before
-
-
-def _summary(
-    game: Game,
-    joined_count: int,
-    joined: bool,
-    marked: int = 0,
-    showed_up: int = 0,
-    my_showed_up: bool | None = None,
-    my_reputation_change: int | None = None,
-) -> GameSummaryOut:
-    """The list row for a game whose host is already loaded."""
-    return GameSummaryOut(
-        **GameOut.model_validate(game).model_dump(),
-        host_name=game.host.name,
-        host_reputation=game.host.reputation,
-        spots_left=max(game.spots - joined_count, 0),
-        cost_per_player=round(float(game.cost) / (game.spots + 1), 2),
-        effective_min_reputation=effective_min_reputation(game),
-        joined=joined,
-        marked_count=marked,
-        showed_up_count=showed_up,
-        my_showed_up=my_showed_up,
-        my_reputation_change=my_reputation_change,
-    )
-
-
-# Following filter and following_in_game written with AI assistance (Claude)
-def _followees(user: User) -> Select[int]:
-    """Ids of the players this user follows, as a subquery to use with IN."""
-    return select(Follow.followee_id).where(Follow.follower_id == user.id)
-
-
-def _following_in_games(
-    db: DbDep, user: User | None, game_ids: list[int]
-) -> dict[int, FollowingInGameOut]:
-    """game id -> the players `user` follows who are in that game, as host or with a joined
-    signup. One query however many games; games with nobody are left out of the result."""
-    if user is None or not game_ids:
-        return {}
-    followees = _followees(user)
-    # Columns are (game, rank, position, name) so a plain sort puts the host first and then
-    # the players in the order they signed up.
-    hosts = (
-        select(Game.id, literal(0), Game.id, User.name)
-        .join(User, User.id == Game.host_id)
-        .where(Game.id.in_(game_ids), Game.host_id.in_(followees))
-    )
-    players = (
-        select(Signup.game_id, literal(1), Signup.id, User.name)
-        .join(User, User.id == Signup.user_id)
-        .where(
-            Signup.game_id.in_(game_ids),
-            Signup.status == SignupStatus.JOINED,
-            Signup.user_id.in_(followees),
-        )
-    )
-    names: dict[int, list[str]] = {}
-    for game_id, _rank, _position, name in sorted(db.execute(union_all(hosts, players)).all()):
-        names.setdefault(game_id, []).append(name)
-    return {
-        game_id: FollowingInGameOut(count=len(found), names=found[:FOLLOWING_NAMES_SHOWN])
-        for game_id, found in names.items()
-    }
-
-
-def summaries(db: DbDep, stmt: Select[Any], user: User | None) -> list[GameSummaryOut]:
-    """Run a select(Game) and build list rows. Grouped counts of joined players and of
-    attendance marks are joined in and, when a user is known, that user's own signup and mark,
-    so any list is two queries (games + hosts) however long it gets, plus one more for a
-    signed-in user: which of the players they follow are in these games."""
-    counts = (
-        select(Signup.game_id, func.count().label("joined"))
-        .where(Signup.status == SignupStatus.JOINED)
-        .group_by(Signup.game_id)
-        .subquery()
-    )
-    marks = (
-        select(
-            Attendance.game_id,
-            func.count().label("marked"),
-            func.count().filter(Attendance.showed_up.is_(True)).label("showed_up"),
-        )
-        .group_by(Attendance.game_id)
-        .subquery()
-    )
-    stmt = (
-        stmt.add_columns(
-            func.coalesce(counts.c.joined, 0),
-            func.coalesce(marks.c.marked, 0),
-            func.coalesce(marks.c.showed_up, 0),
-        )
-        .outerjoin(counts, counts.c.game_id == Game.id)
-        .outerjoin(marks, marks.c.game_id == Game.id)
-        .options(selectinload(Game.host))
-    )
-    if user is None:
-        return [
-            _summary(game, count, False, marked, showed)
-            for game, count, marked, showed in db.execute(stmt)
-        ]
-    mine = (
-        select(Signup.game_id)
-        .where(Signup.user_id == user.id, Signup.status == SignupStatus.JOINED)
-        .subquery()
-    )
-    my_mark = (
-        select(
-            Attendance.game_id,
-            Attendance.showed_up,
-            (Attendance.reputation_after - Attendance.reputation_before).label("change"),
-        ).where(Attendance.user_id == user.id)
-    ).subquery()
-    stmt = (
-        stmt.add_columns(mine.c.game_id.is_not(None), my_mark.c.showed_up, my_mark.c.change)
-        .outerjoin(mine, mine.c.game_id == Game.id)
-        .outerjoin(my_mark, my_mark.c.game_id == Game.id)
-    )
-    rows = [
-        _summary(game, count, bool(joined), marked, showed, my_showed_up, change)
-        for game, count, marked, showed, joined, my_showed_up, change in db.execute(stmt)
-    ]
-    following = _following_in_games(db, user, [row.id for row in rows])
-    for row in rows:
-        if row.id in following:
-            row.following_in_game = following[row.id]
-    return rows
-
-
-def _detail(db: DbDep, game_id: int, user: User | None) -> GameDetailOut:
-    stmt = (
-        select(Game)
-        .where(Game.id == game_id)
-        .options(
-            selectinload(Game.host),
-            selectinload(Game.signups).selectinload(Signup.user),
-            selectinload(Game.attendance),
-        )
-    )
-    game = db.scalar(stmt)
-    if game is None:
-        raise NotFoundError("Game not found")
-    joined = sorted(
-        (s for s in game.signups if s.status == SignupStatus.JOINED),
-        key=lambda s: (s.created_at, s.id),
-    )
-    stats = player_stats(db, [s.user_id for s in joined])
-    marks = {a.user_id: a for a in game.attendance}
-    players = [
-        PlayerOut(
-            id=s.user.id,
-            name=s.user.name,
-            reputation=s.user.reputation,
-            games_played=stats[s.user_id]["games_played"],
-            is_new=stats[s.user_id]["is_new"],
-            showed_up=marks[s.user_id].showed_up if s.user_id in marks else None,
-            reputation_change=_change(marks.get(s.user_id)),
-        )
-        for s in joined
-    ]
-    joined_here = user is not None and any(s.user_id == user.id for s in joined)
-    detail = GameDetailOut(
-        **_summary(game, len(players), joined_here).model_dump(),
-        players=players,
-    )
-    following = _following_in_games(db, user, [game.id])
-    if game.id in following:
-        detail.following_in_game = following[game.id]
-    return detail
-
-
-def _escape_like(text: str) -> str:
-    r"""Treat %, _ and \ in user input as literal characters inside a LIKE pattern."""
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 # ---------- reading ----------
@@ -267,33 +51,24 @@ def list_games(
     """Upcoming games, soonest first, each with its host, places left, the minimum that applies
     right now and, if a token is sent, whether the caller has joined and which players they
     follow are in it. Cancelled games are never listed."""
-    stmt = select(Game).where(Game.status != GameStatus.CANCELLED).order_by(Game.starts_at)
-    if following:
-        if user is None:
-            # "People I follow" has no meaning without a "me".
-            raise UnauthorizedError("Not authenticated")
-        followees = _followees(user)
-        joined_by_followee = select(Signup.game_id).where(
-            Signup.status == SignupStatus.JOINED, Signup.user_id.in_(followees)
-        )
-        stmt = stmt.where(or_(Game.host_id.in_(followees), Game.id.in_(joined_by_followee)))
-    if sport:
-        stmt = stmt.where(func.lower(Game.sport) == sport.lower())
-    if location:
-        pattern = f"%{_escape_like(location)}%"
-        stmt = stmt.where(
-            or_(Game.venue.ilike(pattern, escape="\\"), Game.address.ilike(pattern, escape="\\"))
-        )
-    if not include_past:
-        stmt = stmt.where(Game.starts_at >= func.now())
-    return summaries(db, stmt, user)
+    if following and user is None:
+        # "People I follow" has no meaning without a "me".
+        raise UnauthorizedError("Not authenticated")
+    return search_games(
+        db,
+        user,
+        sport=sport,
+        location=location,
+        include_past=include_past,
+        following=following,
+    )
 
 
 @router.get("/{game_id}", response_model=GameDetailOut)
 def get_game(game_id: int, db: DbDep, user: OptionalUser) -> GameDetailOut:
     """One game with its host, the players who have joined (oldest signup first), and the
     reputation requirement that applies right now."""
-    return _detail(db, game_id, user)
+    return game_detail(db, game_id, user)
 
 
 # ---------- hosting ----------
@@ -312,7 +87,7 @@ def create_game(body: GameCreate, db: DbDep, user: CurrentUser) -> Game:
 @router.patch("/{game_id}", response_model=GameOut)
 def update_game(game_id: int, body: GameUpdate, db: DbDep, user: CurrentUser) -> Game:
     """Change a game's details. Host only. Cancelled or played games cannot change."""
-    game = _get_game_or_404(db, game_id)
+    game = get_game_or_404(db, game_id)
     _require_host(game, user)
     if game.status in (GameStatus.CANCELLED, GameStatus.PLAYED):
         raise ConflictError(f"Game is {game.status.value}")
@@ -323,7 +98,7 @@ def update_game(game_id: int, body: GameUpdate, db: DbDep, user: CurrentUser) ->
         setattr(game, field, value)
     if "spots" in changes:
         game.status = (
-            GameStatus.FULL if _joined_count(db, game.id) >= game.spots else GameStatus.OPEN
+            GameStatus.FULL if joined_count(db, game.id) >= game.spots else GameStatus.OPEN
         )
     db.commit()
     db.refresh(game)
@@ -333,7 +108,7 @@ def update_game(game_id: int, body: GameUpdate, db: DbDep, user: CurrentUser) ->
 @router.post("/{game_id}/cancel", response_model=GameOut)
 def cancel_game(game_id: int, db: DbDep, user: CurrentUser) -> Game:
     """Cancel a game. Host only. The row stays so players can be told later."""
-    game = _get_game_or_404(db, game_id)
+    game = get_game_or_404(db, game_id)
     _require_host(game, user)
     if game.status == GameStatus.CANCELLED:
         raise ConflictError("Game is already cancelled")
@@ -352,7 +127,7 @@ def cancel_game(game_id: int, db: DbDep, user: CurrentUser) -> Game:
 @router.post("/{game_id}/join", status_code=status.HTTP_201_CREATED, response_model=GameDetailOut)
 def join_game(game_id: int, db: DbDep, user: CurrentUser) -> GameDetailOut:
     """Take a spot. Rejected when the game is full, cancelled, started, or below your reputation."""
-    game = _get_game_or_404(db, game_id, lock=True)
+    game = get_game_or_404(db, game_id, lock=True)
     if game.host_id == user.id:
         raise ConflictError("Hosts are already in their own game")
     if game.status == GameStatus.CANCELLED:
@@ -371,7 +146,7 @@ def join_game(game_id: int, db: DbDep, user: CurrentUser) -> GameDetailOut:
     if signup is not None and signup.status == SignupStatus.REMOVED:
         raise ForbiddenError("The host removed you from this game")
 
-    joined = _joined_count(db, game.id)
+    joined = joined_count(db, game.id)
     if joined >= game.spots:
         raise ConflictError("Game is full")
 
@@ -382,14 +157,14 @@ def join_game(game_id: int, db: DbDep, user: CurrentUser) -> GameDetailOut:
     if joined + 1 >= game.spots:
         game.status = GameStatus.FULL
     db.commit()
-    return _detail(db, game.id, user)
+    return game_detail(db, game.id, user)
 
 
 @router.delete("/{game_id}/join", response_model=GameDetailOut)
 def leave_game(game_id: int, db: DbDep, user: CurrentUser) -> GameDetailOut:
     """Give up your spot. Frees the game if it was full. Not after kickoff: the roster freezes
     so the host can mark who showed up."""
-    game = _get_game_or_404(db, game_id, lock=True)
+    game = get_game_or_404(db, game_id, lock=True)
     if game.starts_at <= datetime.now(UTC):
         raise ConflictError("Game has already started")
     signup = db.scalar(
@@ -405,7 +180,7 @@ def leave_game(game_id: int, db: DbDep, user: CurrentUser) -> GameDetailOut:
     if game.status == GameStatus.FULL:
         game.status = GameStatus.OPEN
     db.commit()
-    return _detail(db, game.id, user)
+    return game_detail(db, game.id, user)
 
 
 @router.delete("/{game_id}/players/{user_id}", response_model=GameDetailOut)
@@ -413,7 +188,7 @@ def remove_player(game_id: int, user_id: int, db: DbDep, user: CurrentUser) -> G
     """Host takes a player off the roster. The signup is kept as removed, so the player cannot
     rejoin and the history shows a removal rather than a leave. Not after kickoff: the roster
     freezes so the host can mark who showed up."""
-    game = _get_game_or_404(db, game_id, lock=True)
+    game = get_game_or_404(db, game_id, lock=True)
     _require_host(game, user)
     if game.status == GameStatus.CANCELLED:
         raise ConflictError("Game is cancelled")
@@ -432,7 +207,7 @@ def remove_player(game_id: int, user_id: int, db: DbDep, user: CurrentUser) -> G
     if game.status == GameStatus.FULL:
         game.status = GameStatus.OPEN
     db.commit()
-    return _detail(db, game.id, user)
+    return game_detail(db, game.id, user)
 
 
 # ---------- after the game ----------
@@ -446,7 +221,7 @@ def mark_attendance(
     """Host records who showed up. Only after kickoff and within the marking window; marks can
     be changed inside the window. The first mark sets the game to played, and every marked
     player's reputation is recomputed."""
-    game = _get_game_or_404(db, game_id, lock=True)
+    game = get_game_or_404(db, game_id, lock=True)
     _require_host(game, user)
     if game.status == GameStatus.CANCELLED:
         raise ConflictError("Game is cancelled")
@@ -497,4 +272,4 @@ def mark_attendance(
     for user_id, row in rows.items():
         row.reputation_after = recompute(db, players[user_id])
     db.commit()
-    return _detail(db, game.id, user)
+    return game_detail(db, game.id, user)
