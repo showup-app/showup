@@ -100,7 +100,7 @@ token and returns more when one is sent.
 
 ## Tests
 
-`uv run pytest` runs everything: 162 tests in 18 files. They use the `showup_test` database so
+`uv run pytest` runs everything: 166 tests in 18 files. They use the `showup_test` database so
 they never touch dev data. Postgres creates it from `docker/initdb/01-test-db.sql` the first time
 the volume is created. If your Postgres is not on `localhost:5432`, set `TEST_DATABASE_URL`.
 
@@ -160,6 +160,7 @@ app/
   main.py        FastAPI app, CORS, security headers, router registration
   config.py      Settings read from .env (fails fast if a secret is missing)
   db.py          engine, SessionLocal, Base, get_db dependency
+  errors.py      domain errors that routes raise; one handler in main.py makes the response
   deps.py        DbDep, CurrentUser and OptionalUser dependencies
   security.py    password hashing, creating and reading access tokens
   reputation.py  every reputation rule and constant
@@ -181,6 +182,7 @@ Dockerfile       the image Render runs
 - Missing or bad token: 401 with `WWW-Authenticate: Bearer`. Wrong user for the action (not the host): 403.
 - Host-only game actions: `PATCH /games/{id}`, `POST /games/{id}/cancel`, `DELETE /games/{id}/players/{user_id}` (marks the signup `removed`; the player cannot rejoin), `POST /games/{id}/attendance`.
 - `POST /auth/login` is limited to 30 requests a minute and `POST /auth/signup` to 10 a minute per IP. Past that: 429 with a `Retry-After` header.
+- Every error response is `{"detail": ""}`; routes raise the classes in `app/errors.py` and the handler in `main.py` builds the response.
 
 ## Security
 
