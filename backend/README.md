@@ -167,6 +167,7 @@ app/
   models/        SQLAlchemy tables, one module per table, imported in __init__.py
   schemas/       Pydantic request and response bodies, one module per feature
   routers/       endpoints, one module per feature
+  services/      queries and helpers the routers call (games.py)
   seed.py        small demo data set that the tests pin
   demo_seed.py   the presentation cast
 alembic/         migrations (versions/ holds the history)
