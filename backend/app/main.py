@@ -2,8 +2,10 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import settings
+from app.errors import AppError
 from app.routers import auth, games, health, me, users
 
 app = FastAPI(
@@ -31,6 +33,16 @@ async def add_security_headers(
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
     return response
+
+
+"""The following handler is written with assistance of AI"""
+
+
+@app.exception_handler(AppError)
+async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
+    """Turns any domain error into {"detail": ""} with its status code."""
+    headers = exc.headers or ({"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None)
+    return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=headers)
 
 
 app.include_router(health.router)

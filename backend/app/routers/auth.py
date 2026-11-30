@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.deps import CurrentUser, DbDep
+from app.errors import ConflictError, UnauthorizedError
 from app.models import User
 from app.ratelimit import rate_limit
 from app.reputation import player_stats
@@ -28,14 +29,14 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 def signup(body: SignupRequest, db: DbDep):
     email = body.email.lower()
     if db.scalar(select(User).where(User.email == email)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
+        raise ConflictError("Email already registered")
     user = User(email=email, name=body.name, password_hash=hash_password(body.password))
     db.add(user)
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered") from None
+        raise ConflictError("Email already registered") from None
     db.refresh(user)
     return SignupOut(
         **UserOut.model_validate(user).model_dump(),
@@ -54,11 +55,7 @@ def login(body: LoginRequest, db: DbDep):
     # which emails are registered.
     ok = verify_password(body.password, user.password_hash if user else DUMMY_HASH)
     if user is None or not ok:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            "Invalid email or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise UnauthorizedError("Invalid email or password")
     return TokenResponse(access_token=create_access_token(user.id))
 
 
