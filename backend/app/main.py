@@ -35,7 +35,7 @@ async def add_security_headers(
     return response
 
 
-"""The following handler is written with assistance of AI"""
+# The following handler is written with assistance of AI
 
 
 @app.exception_handler(AppError)

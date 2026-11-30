@@ -7,7 +7,7 @@ from app.deps import CurrentUser, DbDep
 from app.models import Follow, Game, Signup, SignupStatus, User
 from app.reputation import player_stats
 from app.routers.games import summaries
-from app.schemas.game import MyGamesOut
+from app.schemas.game_responses import MyGamesOut
 from app.schemas.user import FollowedPlayerOut
 
 router = APIRouter(prefix="/me", tags=["me"])

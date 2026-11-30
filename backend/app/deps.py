@@ -23,7 +23,7 @@ def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> User:
     """The user behind the Bearer token, or 401."""
-    unauthorized = unauthorized = UnauthorizedError("Not authenticated")
+    unauthorized = UnauthorizedError("Not authenticated")
     if credentials is None:
         raise unauthorized
     try:

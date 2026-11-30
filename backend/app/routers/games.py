@@ -20,14 +20,12 @@ from app.reputation import (
     player_stats,
     recompute,
 )
-from app.schemas.game import (
-    AttendanceIn,
+from app.schemas.game_requests import AttendanceIn, GameCreate, GameUpdate
+from app.schemas.game_responses import (
     FollowingInGameOut,
-    GameCreate,
     GameDetailOut,
     GameOut,
     GameSummaryOut,
-    GameUpdate,
     PlayerOut,
 )
 

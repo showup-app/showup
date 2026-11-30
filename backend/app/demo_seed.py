@@ -35,7 +35,7 @@ from sqlalchemy.orm import Session
 from app.db import SessionLocal
 from app.models import Attendance, Game, GameStatus, Signup, SignupStatus, User
 from app.reputation import START, compute, recompute
-from app.schemas.game import ALLOWED_SPORTS
+from app.schemas.game_requests import ALLOWED_SPORTS
 from app.security import hash_password
 from app.seed import DEMO_PASSWORD
 
