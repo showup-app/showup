@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Game
 from app.seed import GAMES, seed
+from tests.conftest import UserFactory
 
 Headers = Callable[[str], dict[str, str]]
 
@@ -65,16 +66,12 @@ def test_join_twice_is_409(client: TestClient, db: Session, auth_headers: Header
     assert "already joined" in response.json()["detail"]
 
 
-def test_join_full_game_is_409(client: TestClient, db: Session, auth_headers: Headers) -> None:
+def test_join_full_game_is_409(
+    client: TestClient, db: Session, auth_headers: Headers, make_user: UserFactory
+) -> None:
     seed(db)
     game_id = _game_id(db, 5)  # 4 of 4; Maya hosts, the other four are in
-
-    # Create a sixth user by posting nothing: reuse host of another game who is not in this one.
-    # Everyone seeded is either host or joined, so spin up a fresh user.
-    from app.models import User
-
-    db.add(User(email="late@test.local", password_hash="x", name="Late", reputation=90))
-    db.commit()
+    make_user(name="Late", reputation=90)  # someone who is not in the game
 
     response = client.post(f"/games/{game_id}/join", headers=auth_headers("Late"))
 
@@ -83,18 +80,13 @@ def test_join_full_game_is_409(client: TestClient, db: Session, auth_headers: He
 
 
 def test_last_spot_marks_game_full_and_leave_reopens_it(
-    client: TestClient, db: Session, auth_headers: Headers
+    client: TestClient, db: Session, auth_headers: Headers, make_user: UserFactory
 ) -> None:
     seed(db)
     game_id = _game_id(db, 1)  # 8 spots, 1 player
-    from app.models import User
-
     names = [f"P{i}" for i in range(7)]
-    db.add_all(
-        User(email=f"{n.lower()}@test.local", password_hash="x", name=n, reputation=50)
-        for n in names
-    )
-    db.commit()
+    for n in names:
+        make_user(name=n, reputation=50)
 
     for n in names:
         assert client.post(f"/games/{game_id}/join", headers=auth_headers(n)).status_code == 201

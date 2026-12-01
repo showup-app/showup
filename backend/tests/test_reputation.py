@@ -18,6 +18,7 @@ from app.reputation import (
     recompute,
 )
 from app.seed import GAMES, seed
+from tests.conftest import GameFactory, UserFactory
 
 Headers = Callable[[str], dict[str, str]]
 
@@ -48,9 +49,8 @@ def test_formula_matches_the_decision_doc() -> None:
     assert compute(0, 10_000) >= 0
 
 
-def test_new_users_start_at_100(db: Session) -> None:
-    db.add(User(email="fresh@test.local", password_hash="x", name="Fresh"))
-    db.commit()
+def test_new_users_start_at_100(db: Session, make_user: UserFactory) -> None:
+    make_user(name="Fresh")
 
     assert _user(db, "Fresh").reputation == 100
 
@@ -63,24 +63,19 @@ def test_seed_reputations_follow_the_marks(db: Session) -> None:
     assert _user(db, "Maya").reputation == 100  # never marked
 
 
-def test_recompute_heals_after_good_games(db: Session) -> None:
+def test_recompute_heals_after_good_games(db: Session, make_game: GameFactory) -> None:
     seed(db)
     sam = _user(db, "Sam")
     alex = _user(db, "Alex")
     played = _game_id(db, 6)
     # Pretend Sam attended CUSHION more marked games; reuse the played game's host as marker.
     for i in range(CUSHION):
-        g = Game(
-            host_id=alex.id,
-            sport="soccer",
+        g = make_game(
+            host=alex,
             venue=f"Healing {i}",
-            address="x",
             starts_at=datetime.now(UTC) - timedelta(days=i + 3),
-            spots=10,
             status="played",
         )
-        db.add(g)
-        db.flush()
         db.add(Attendance(game_id=g.id, user_id=sam.id, showed_up=True, marked_by=alex.id))
     db.flush()
 
@@ -102,22 +97,16 @@ def test_player_stats_mark_newcomers(db: Session) -> None:
     assert stats[maya.id] == {"games_played": 0, "games_hosted": 0, "is_new": True}
 
 
-def test_hosting_played_games_clears_new(db: Session) -> None:
+def test_hosting_played_games_clears_new(db: Session, make_game: GameFactory) -> None:
     seed(db)
     alex = _user(db, "Alex")  # hosted the one played game
     for i in range(NEW_PLAYER_GAMES - 1):
-        db.add(
-            Game(
-                host_id=alex.id,
-                sport="soccer",
-                venue=f"Hosted {i}",
-                address="x",
-                starts_at=datetime.now(UTC) - timedelta(days=i + 1),
-                spots=10,
-                status="played",
-            )
+        make_game(
+            host=alex,
+            venue=f"Hosted {i}",
+            starts_at=datetime.now(UTC) - timedelta(days=i + 1),
+            status="played",
         )
-    db.flush()
 
     assert player_stats(db, [alex.id])[alex.id]["is_new"] is False
 

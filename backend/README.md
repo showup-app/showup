@@ -100,7 +100,7 @@ token and returns more when one is sent.
 
 ## Tests
 
-`uv run pytest` runs everything: 166 tests in 18 files. They use the `showup_test` database so
+`uv run pytest` runs everything: 167 tests in 18 files. They use the `showup_test` database so
 they never touch dev data. Postgres creates it from `docker/initdb/01-test-db.sql` the first time
 the volume is created. If your Postgres is not on `localhost:5432`, set `TEST_DATABASE_URL`.
 

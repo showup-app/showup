@@ -1,10 +1,12 @@
-"""Some of these tests were written with assistance of AI"""
+# Some of these tests were written with assistance of AI
 
+import pytest
 from sqlalchemy import select
 
 from app.models import User
-from app.security import decode_access_token, hash_password, verify_password
+from app.security import decode_access_token, verify_password
 from app.seed import DEMO_PASSWORD, seed
+from tests.conftest import UserFactory
 
 
 def test_signup_success(client, db):
@@ -75,23 +77,19 @@ def test_signup_returns_working_token(client):
     assert me.json()["email"] == "token@test.com"
 
 
-def make_user(db, email="login@test.com", password="correct-horse"):
-    user = User(email=email, name="Login Test", password_hash=hash_password(password))
-    db.add(user)
-    db.commit()
-    return user
+@pytest.fixture
+def login_user(make_user: UserFactory) -> User:
+    return make_user(email="login@test.com", name="Login Test", password="correct-horse")
 
 
-def test_login_returns_working_token(client, db):
-    user = make_user(db)
+def test_login_returns_working_token(client, login_user):
     r = client.post("/auth/login", json={"email": "login@test.com", "password": "correct-horse"})
     assert r.status_code == 200
     assert r.json()["token_type"] == "bearer"
-    assert decode_access_token(r.json()["access_token"]) == user.id
+    assert decode_access_token(r.json()["access_token"]) == login_user.id
 
 
-def test_login_wrong_password(client, db):
-    make_user(db)
+def test_login_wrong_password(client, login_user):
     r = client.post("/auth/login", json={"email": "login@test.com", "password": "nope"})
     assert r.status_code == 401
     assert r.headers["www-authenticate"] == "Bearer"
@@ -112,14 +110,12 @@ def test_seeded_user_can_log_in(client, db):
     assert r.status_code == 200
 
 
-def test_login_strips_email(client, db):
-    make_user(db)
+def test_login_strips_email(client, login_user):
     r = client.post("/auth/login", json={"email": " login@test.com ", "password": "correct-horse"})
     assert r.status_code == 200
 
 
-def test_me_returns_the_signed_in_user(client, db):
-    user = make_user(db)
+def test_me_returns_the_signed_in_user(client, login_user):
     token = client.post(
         "/auth/login", json={"email": "login@test.com", "password": "correct-horse"}
     ).json()["access_token"]
@@ -128,7 +124,7 @@ def test_me_returns_the_signed_in_user(client, db):
 
     assert r.status_code == 200
     assert r.json() == {
-        "id": user.id,
+        "id": login_user.id,
         "email": "login@test.com",
         "name": "Login Test",
         "reputation": 100,
@@ -144,8 +140,7 @@ def test_me_without_token_is_401(client):
     assert r.headers["www-authenticate"] == "Bearer"
 
 
-def test_logout_with_valid_token(client, db):
-    make_user(db)
+def test_logout_with_valid_token(client, login_user):
     login = client.post(
         "/auth/login", json={"email": "login@test.com", "password": "correct-horse"}
     )
