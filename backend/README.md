@@ -40,7 +40,7 @@ with comments. The app refuses to start if a required one is missing.
 
 ## Try it
 
-1. Load the demo data: `uv run python -m app.demo_seed`. It creates 10 players and 23 games whose
+1. Load the demo data: `uv run python -m app.demo_seed`. It creates 10 players and 25 games whose
    dates are relative to today, and it is safe to run again.
 2. Open http://localhost:8000/docs and call `POST /auth/login` with `taylor@showup.demo`. Every demo
    account uses the password in `DEMO_PASSWORD` in `app/seed.py`. The response has `access_token`.
