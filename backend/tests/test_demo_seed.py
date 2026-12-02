@@ -95,7 +95,7 @@ def test_main_account_profile(client: TestClient, db: Session) -> None:
     me = client.get("/auth/me", headers=_headers(db, MAIN)).json()
 
     assert me["email"] == f"taylor@{DEMO_DOMAIN}"
-    assert (me["reputation"], me["games_played"], me["games_hosted"]) == (89, 5, 3)
+    assert (me["reputation"], me["games_played"], me["games_hosted"]) == (89, 5, 1)
     assert me["is_new"] is False
 
 
@@ -113,7 +113,12 @@ def test_home_has_every_section_filled(client: TestClient, db: Session) -> None:
         and g["status"] in ("open", "full")
         and datetime.fromisoformat(g["starts_at"]) > window
     ]
-    assert [g["venue"] for g in needs] == ["BCIT Gym"]
+    assert sorted(g["venue"] for g in needs) == [
+        "BCIT Gym",
+        "Killarney Community Centre",
+        "South Arm Community Centre",
+    ]
+    assert all(g["status"] == "open" for g in needs)
 
     upcoming_hosting = [g for g in hosting if not _started(g)]
     assert sorted(g["status"] for g in upcoming_hosting) == ["cancelled", "open", "open"]
@@ -126,8 +131,7 @@ def test_home_has_every_section_filled(client: TestClient, db: Session) -> None:
 
 def test_profile_history_shows_every_outcome(client: TestClient, db: Session) -> None:
     """Joined: two "no change", a no-show that costs 17, three recoveries, and one game the host
-    never marked. Hosted: three played games (3 of 3, 4 of 4, then 3 of 4 showed up), and the second
-    account was in the first two."""
+    never marked. Hosted: one played game where 3 of 4 showed up."""
     seed_demo(db)
 
     body = client.get("/me/games?include_past=true", headers=_headers(db, MAIN)).json()
@@ -141,14 +145,8 @@ def test_profile_history_shows_every_outcome(client: TestClient, db: Session) ->
         ("Stanley Park Tennis Courts", None)
     ]
 
-    played = sorted(
-        (g for g in body["hosting"] if g["status"] == "played"), key=lambda g: g["starts_at"]
-    )
-    assert [(g["showed_up_count"], g["marked_count"]) for g in played] == [(3, 3), (4, 4), (3, 4)]
-
-    theirs = client.get("/me/games?include_past=true", headers=_headers(db, SECOND)).json()
-    with_main = [g for g in theirs["joined"] if g["status"] == "played" and g["host_name"] == MAIN]
-    assert [(g["my_showed_up"], g["my_reputation_change"]) for g in with_main] == [(True, 0)] * 2
+    played = [g for g in body["hosting"] if g["status"] == "played"]
+    assert [(g["showed_up_count"], g["marked_count"]) for g in played] == [(3, 4)]
 
 
 def test_explore_has_variety_and_nothing_the_main_account_cannot_join(
@@ -226,7 +224,7 @@ def test_the_live_demo_moves_work(client: TestClient, db: Session) -> None:
     assert marked.status_code == 200
     assert marked.json()["status"] == "played"
     second = client.get("/auth/me", headers=_headers(db, SECOND)).json()
-    assert second["reputation"] == 90
+    assert second["reputation"] == 88
 
     joined = client.post(f"/games/{_game_id(db, 'e_soccer')}/join", headers=main)
     assert joined.status_code == 201

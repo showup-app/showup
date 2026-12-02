@@ -11,14 +11,14 @@ signups and attendance, and recreates them, so it also resets whatever a rehears
 Real users and the app.seed users are never touched.
 
 Game times are relative to the day it runs, in Vancouver local time. The nearest upcoming game is
-three days out and the unmarked hosted game is one day back, so data seeded on a Sunday still reads
+three days out and the unmarked hosted games are one to three days back, so data seeded on a Sunday still reads
 correctly on the Tuesday.
 
 What the data is shaped around (the app as of sprint 3):
-- Taylor, the main login, hosts and plays: three hosted games already played (Priya was in two of
-  them), an ended game waiting for attendance, upcoming hosted and joined games (one of each
-  cancelled, one nearly full, one full), and a history whose marks read "no change", a no-show,
-  and three recoveries.
+- Taylor, the main login, hosts and plays: three ended games waiting for attendance (Priya is in
+  each), one hosted game already played, upcoming hosted and joined games (one of each cancelled,
+  one nearly full, one full), and a history whose marks read "no change", a no-show, and three
+  recoveries.
 - Addresses are exactly "street, City": the app shows the text after the last comma as the city.
 - Durations are 60/90/120 and minimums 0/70/80, the choices the Edit screen can display.
 - No upcoming game asks for more reputation than Taylor has, because a refused join is silent.
@@ -95,12 +95,12 @@ GAMES: list[DemoGame] = [
     G("h4", "Priya",  "badminton",  "ClearOne Badminton",          "2368 No 5 Rd, Richmond",              -12, "19:00",  60,  4, "10", 0, ("Taylor", "Diego", "Leo", "Omar"),              {"Taylor": T, "Diego": T, "Leo": F, "Omar": T}),
     G("h5", "Omar",   "basketball", "Hillcrest Centre",            "4575 Clancy Loranger Way, Vancouver",  -9, "18:30",  90, 10, "0", 70, ("Taylor", "Priya", "Marcus", "Elena", "Diego"), {"Taylor": T, "Priya": T, "Marcus": F, "Elena": T, "Diego": F}),
     G("h6", "Elena",  "tennis",     "Queen Elizabeth Park Courts", "4600 Cambie St, Vancouver",            -6, "09:00",  60,  6, "0",  0, ("Taylor", "Priya", "Leo", "Hana", "Diego", "Omar"), {"Taylor": T, "Priya": T, "Leo": T, "Hana": T, "Diego": T, "Omar": T}),
-    # Taylor as host. Three played ("3/3", "4/4" and "3/4 showed up"; Priya is in the first two),
-    # one ended and waiting for attendance.
-    G("t_played_a", "Taylor", "pickleball", "South Arm Community Centre", "8880 Williams Rd, Richmond",   -14, "10:00", 60,  6, "0", 0, ("Priya", "Zoe", "Omar"),          {"Priya": T, "Zoe": T, "Omar": T}),
-    G("t_played_b", "Taylor", "badminton",  "Killarney Community Centre", "6260 Killarney St, Vancouver",  -8, "19:00", 90,  6, "8", 0, ("Priya", "Zoe", "Omar", "Noah"),  {"Priya": T, "Zoe": T, "Omar": T, "Noah": T}),
-    G("t_played",   "Taylor", "soccer",     "Burnaby Lake Fields",        "3677 Kensington Ave, Burnaby",  -4, "18:00", 90, 10, "5", 0, ("Elena", "Diego", "Zoe", "Marcus"), {"Elena": T, "Diego": T, "Zoe": T, "Marcus": F}),
-    G("t_needs",    "Taylor", "basketball", "BCIT Gym",                   "3700 Willingdon Ave, Burnaby",  -1, "18:00", 90,  8, "0", 0, ("Priya", "Leo", "Hana", "Noah")),
+    # Taylor as host. One played ("3/4 showed up"), three ended and waiting for attendance (Priya is
+    # in all three), so Home shows a full "Needs attendance" section.
+    G("t_played",  "Taylor", "soccer",     "Burnaby Lake Fields",        "3677 Kensington Ave, Burnaby", -4, "18:00", 90, 10, "5", 0, ("Elena", "Diego", "Zoe", "Marcus"), {"Elena": T, "Diego": T, "Zoe": T, "Marcus": F}),
+    G("t_needs_a", "Taylor", "pickleball", "South Arm Community Centre", "8880 Williams Rd, Richmond",   -3, "10:00", 60,  6, "0", 0, ("Priya", "Zoe", "Omar")),
+    G("t_needs_b", "Taylor", "badminton",  "Killarney Community Centre", "6260 Killarney St, Vancouver", -2, "19:00", 90,  6, "8", 0, ("Priya", "Zoe", "Omar", "Noah")),
+    G("t_needs",   "Taylor", "basketball", "BCIT Gym",                   "3700 Willingdon Ave, Burnaby", -1, "18:00", 90,  8, "0", 0, ("Priya", "Leo", "Hana", "Noah")),
     # Taylor's upcoming hosted games: roomy and free, nearly full with a minimum, cancelled.
     G("t_open",   "Taylor", "volleyball", "Trout Lake Community Centre", "3360 Victoria Dr, Vancouver",   3, "18:30",  90, 10, "0",  0, ("Priya", "Diego", "Hana")),
     G("t_nearly", "Taylor", "basketball", "Edmonds Community Centre",    "7433 Edmonds St, Burnaby",      5, "19:00", 120,  8, "8", 80, ("Priya", "Elena", "Diego", "Leo", "Zoe", "Omar")),
